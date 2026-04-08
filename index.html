@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Loyverse Mirror Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/quagga@0.12.1/dist/quagga.min.js"></script>
+    <style>
+        :root { --loy-green: #7cb342; --loy-dark: #212121; --loy-bg: #f5f5f5; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: var(--loy-bg); -webkit-tap-highlight-color: transparent; }
+        
+        /* Loyverse Transitions */
+        #sidebar { transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1); z-index: 2000; }
+        .sidebar-hidden { transform: translateX(-100%); }
+        
+        /* iPhone UI Fixes */
+        .safe-top { padding-top: env(safe-area-inset-top); }
+        .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+
+        /* POS Grid Styling */
+        .item-card { 
+            background: white; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            aspect-ratio: 1/1; display: flex; flex-direction: column; overflow: hidden;
+        }
+        .item-card:active { background: #eeeeee; transform: scale(0.97); }
+
+        /* A4 Receipt Layout - Professional Mirror */
+        #a4-invoice { 
+            width: 210mm; min-height: 297mm; padding: 20mm; background: white; 
+            position: fixed; left: 0; top: 0; visibility: hidden; z-index: -1; color: black;
+        }
+
+        @media print {
+            body * { visibility: hidden; }
+            #a4-invoice, #a4-invoice * { visibility: visible; }
+            #a4-invoice { position: absolute; left: 0; top: 0; visibility: visible; display: block; width: 100%; }
+        }
+
+        /* Nav Indicators */
+        .nav-active { border-left: 4px solid var(--loy-green); background: rgba(255,255,255,0.05); color: white; }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+
+    <div id="overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-black/50 z-[1500] hidden"></div>
+
+    <aside id="sidebar" class="fixed inset-y-0 left-0 w-72 bg-[#212121] sidebar-hidden flex flex-col shadow-2xl">
+        <div class="safe-top bg-[#1a1a1a] p-6 border-b border-white/5 flex items-center gap-4">
+            <div class="w-12 h-12 bg-[#7cb342] rounded-full flex items-center justify-center text-white font-bold text-xl shadow-inner">J</div>
+            <div class="leading-tight">
+                <div class="text-white font-bold">Jose Mari Borja</div>
+                <div class="text-[10px] uppercase text-gray-500 font-black tracking-widest">Administrator</div>
+            </div>
+        </div>
+        
+        <nav class="flex-1 py-4">
+            <button onclick="nav('sales')" id="nav-sales" class="nav-active w-full flex items-center px-6 py-4 gap-4 text-gray-300">
+                <span class="text-xl">🛒</span> <span class="text-sm font-medium">Sales</span>
+            </button>
+            <button onclick="nav('inventory')" id="nav-inventory" class="w-full flex items-center px-6 py-4 gap-4 text-gray-300 hover:bg-white/5 transition-all">
+                <span class="text-xl">📦</span> <span class="text-sm font-medium">Items</span>
+            </button>
+            <button onclick="nav('settings')" id="nav-settings" class="w-full flex items-center px-6 py-4 gap-4 text-gray-300 hover:bg-white/5 transition-all">
+                <span class="text-xl">⚙️</span> <span class="text-sm font-medium">Settings</span>
+            </button>
+        </nav>
+
+        <div class="p-6 text-[10px] text-gray-600 border-t border-white/5">
+            DEVICE ID: JMB-IPHONE-01
+        </div>
+    </aside>
+
+    <header class="safe-top bg-white border-b flex items-center justify-between px-4 h-16 shrink-0 z-[1000]">
+        <div class="flex items-center gap-3">
+            <button onclick="toggleSidebar()" class="p-2 text-2xl text-gray-600">☰</button>
+            <h1 id="view-title" class="font-bold text-gray-800 uppercase tracking-tighter text-sm">Sales</h1>
+        </div>
+        <div class="flex items-center gap-1">
+            <button onclick="openScanner()" class="p-2 text-xl">📷</button>
+            <button onclick="toggleCart()" class="p-2 text-xl relative">
+                🛒 <span id="badge" class="absolute top-1 right-0 bg-[#7cb342] text-white text-[9px] px-1.5 rounded-full font-bold">0</span>
+            </button>
+        </div>
+    </header>
+
+    <main class="flex-1 relative overflow-hidden flex flex-col">
+        
+        <section id="view-sales" class="flex-1 flex flex-col">
+            <div id="cat-bar" class="bg-white border-b p-2 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
+                </div>
+            <div id="pos-grid" class="flex-1 overflow-y-auto p-2 grid grid-cols-3 gap-2 content-start">
+                </div>
+        </section>
+
+        <section id="view-inventory" class="hidden flex-1 bg-white overflow-y-auto p-4">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-black">Library</h2>
+                <div class="flex gap-2">
+                    <button onclick="exportCSV()" class="p-2 border rounded text-xs">EXPORT</button>
+                    <label class="p-2 bg-blue-600 text-white rounded text-xs font-bold">IMPORT <input type="file" hidden onchange="importCSV(this)"></label>
+                    <button onclick="openModal('item-modal')" class="p-2 bg-[#7cb342] text-white rounded text-xs font-bold">+ ADD</button>
+                </div>
+            </div>
+            <div id="inv-list" class="space-y-4"></div>
+        </section>
+
+        <section id="view-settings" class="hidden flex-1 bg-white p-6 overflow-y-auto">
+            <h2 class="text-2xl font-black mb-6 uppercase tracking-tighter">Receipt Configuration</h2>
+            <div class="space-y-6">
+                <div>
+                    <label class="text-[10px] font-bold text-gray-400">BUSINESS NAME</label>
+                    <input id="set-h1" type="text" class="w-full border-b-2 py-2 outline-none focus:border-green-500">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-gray-400">SUB-HEADER / DETAILS</label>
+                    <textarea id="set-h2" rows="3" class="w-full border-b-2 py-2 outline-none"></textarea>
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-gray-400">FOOTNOTE</label>
+                    <textarea id="set-foot" rows="3" class="w-full border-b-2 py-2 outline-none"></textarea>
+                </div>
+                <button onclick="saveSettings()" class="w-full bg-[#212121] text-white py-4 rounded-xl font-bold uppercase tracking-widest text-xs">Save Settings</button>
+            </div>
+        </section>
+    </main>
+
+    <div id="cart-drawer" class="fixed inset-0 z-[2500] bg-black/60 hidden flex flex-col justify-end">
+        <div class="bg-white h-[92vh] rounded-t-3xl flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b flex justify-between items-center">
+                <button onclick="toggleCart()" class="text-gray-400 font-medium">Close</button>
+                <span class="font-bold">Ticket</span>
+                <button onclick="clearTicket()" class="text-red-500 text-xs font-bold">CLEAR</button>
+            </div>
+
+            <div class="p-4 bg-gray-50 space-y-3">
+                <input id="cust-name" type="text" placeholder="Customer Name (Optional)" class="w-full p-4 rounded-xl border-none shadow-sm text-sm">
+                <textarea id="order-note" placeholder="Add a note (e.g., Shipping instructions)" class="w-full p-4 rounded-xl border-none shadow-sm text-sm h-20"></textarea>
+            </div>
+
+            <div id="cart-items" class="flex-1 overflow-y-auto p-4 space-y-4"></div>
+
+            <div class="p-6 safe-bottom border-t bg-white space-y-4">
+                <div class="flex justify-between items-end">
+                    <span class="text-gray-400 font-bold text-[10px] uppercase">Amount Due</span>
+                    <span id="cart-total" class="text-4xl font-black tracking-tighter text-gray-900">₱0.00</span>
+                </div>
+                <button onclick="processCharge()" class="w-full bg-[#7cb342] text-white py-5 rounded-2xl font-black text-xl shadow-lg active:scale-95 transition-all">CHARGE</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="item-modal" class="fixed inset-0 z-[3000] bg-black/60 hidden flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-sm rounded-3xl overflow-hidden shadow-2xl">
+            <div class="p-4 bg-[#212121] text-white font-bold flex justify-between">
+                <span>NEW ITEM</span>
+                <button onclick="closeModal('item-modal')">✕</button>
+            </div>
+            <div class="p-6 space-y-4">
+                <input id="in-name" type="text" placeholder="Item Name" class="w-full border-b p-2 outline-none">
+                <div class="flex gap-2">
+                    <input id="in-sku" type="text" placeholder="SKU/Barcode" class="w-1/2 border-b p-2 outline-none">
+                    <input id="in-cat" type="text" placeholder="Category" class="w-1/2 border-b p-2 outline-none">
+                </div>
+                <div class="flex gap-2">
+                    <input id="in-price" type="number" placeholder="Price" class="w-1/2 border-b p-2 outline-none font-bold text-green-600">
+                    <input id="in-stock" type="number" placeholder="Stock" class="w-1/2 border-b p-2 outline-none">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-gray-400 uppercase">Item Photo</label>
+                    <input id="in-img" type="file" accept="image/*" class="w-full text-xs mt-1">
+                </div>
+            </div>
+            <div class="p-4 bg-gray-50 flex gap-2">
+                <button onclick="saveItem()" class="flex-1 bg-[#7cb342] text-white py-4 rounded-2xl font-bold shadow-lg">SAVE ITEM</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="scanner-modal" class="fixed inset-0 z-[4000] bg-black hidden flex flex-col">
+        <div id="interactive" class="flex-1"></div>
+        <div class="p-10 text-center"><button onclick="stopScanner()" class="bg-red-600 text-white px-12 py-4 rounded-full font-bold">CANCEL</button></div>
+    </div>
+
+    <div id="a4-invoice">
+        <div style="display:flex; justify-content:space-between; border-bottom:4px solid #000; padding-bottom:20px;">
+            <div>
+                <h1 id="inv-h1" style="margin:0; font-size:32px; font-weight:900;"></h1>
+                <p id="inv-h2" style="margin:5px 0; font-size:12px; white-space:pre-wrap; color:#555;"></p>
+            </div>
+            <div style="text-align:right;">
+                <h2 style="margin:0; font-size:24px; color:#ccc; font-weight:300;">INVOICE</h2>
+                <p style="font-weight:bold; margin:5px 0;">NO: <span id="inv-no"></span></p>
+                <p id="inv-date" style="font-size:12px;"></p>
+            </div>
+        </div>
+
+        <div style="margin:40px 0; display:grid; grid-template-columns: 1fr 1fr; gap:40px;">
+            <div style="background:#f5f5f5; padding:20px; border-radius:10px;">
+                <p style="font-size:10px; font-weight:bold; color:#888; text-transform:uppercase; margin-bottom:5px;">Bill To:</p>
+                <p id="inv-cust" style="font-size:18px; font-weight:bold; margin:0;"></p>
+            </div>
+            <div style="background:#f5f5f5; padding:20px; border-radius:10px;">
+                <p style="font-size:10px; font-weight:bold; color:#888; text-transform:uppercase; margin-bottom:5px;">Notes / Remarks:</p>
+                <p id="inv-note" style="font-size:12px; font-style:italic; margin:0;"></p>
+            </div>
+        </div>
+
+        <table style="width:100%; border-collapse:collapse; margin-top:20px;">
+            <thead>
+                <tr style="background:#212121; color:white;">
+                    <th style="padding:15px; text-align:left; font-size:12px;">ITEM DESCRIPTION</th>
+                    <th style="padding:15px; text-align:center; font-size:12px;">QTY</th>
+                    <th style="padding:15px; text-align:right; font-size:12px;">UNIT PRICE</th>
+                    <th style="padding:15px; text-align:right; font-size:12px;">AMOUNT</th>
+                </tr>
+            </thead>
+            <tbody id="inv-body"></tbody>
+            <tfoot>
+                <tr style="font-size:20px; font-weight:900;">
+                    <td colspan="3" style="padding:20px; text-align:right; border-top:2px solid #000;">GRAND TOTAL</td>
+                    <td id="inv-total" style="padding:20px; text-align:right; border-top:2px solid #000; background:#f9f9f9;"></td>
+                </tr>
+            </tfoot>
+        </table>
+
+        <div style="margin-top:80px; display:grid; grid-template-columns:1fr 1fr; gap:100px; text-align:center;">
+            <div style="border-top:1px solid #000; padding-top:10px; font-size:12px; font-weight:bold;">CLIENT SIGNATURE</div>
+            <div style="border-top:1px solid #000; padding-top:10px; font-size:12px; font-weight:bold;">AUTHORIZED BY</div>
+        </div>
+
+        <div style="margin-top:100px; padding-top:20px; border-top:1px solid #eee; text-align:center;">
+            <p id="inv-foot" style="font-size:11px; color:#777; font-style:italic; white-space:pre-wrap;"></p>
+        </div>
+    </div>
+
+    <script>
+        let inventory = JSON.parse(localStorage.getItem('lv_mirror_db')) || [];
+        let cart = [];
+        let currentCat = 'All';
+        let config = JSON.parse(localStorage.getItem('lv_mirror_cfg')) || {
+            h1: "JMB CRAFT ENTERPRISE",
+            h2: "Claver, Surigao del Norte\nVAT TIN: 432-156-789-000",
+            foot: "Thank you for your business. Terms & Conditions apply."
+        };
+
+        // NAVIGATION
+        function nav(v) {
+            document.querySelectorAll('section').forEach(s => s.classList.add('hidden'));
+            document.getElementById(`view-${v}`).classList.remove('hidden');
+            
+            document.querySelectorAll('nav button').forEach(b => b.classList.remove('nav-active'));
+            document.getElementById(`nav-${v}`).classList.add('nav-active');
+            
+            document.getElementById('view-title').innerText = v;
+            toggleSidebar();
+            renderAll();
+        }
+
+        function toggleSidebar() { 
+            document.getElementById('sidebar').classList.toggle('sidebar-hidden'); 
+            document.getElementById('overlay').classList.toggle('hidden'); 
+        }
+
+        function toggleCart() { document.getElementById('cart-drawer').classList.toggle('hidden'); }
+        function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+        function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+        // CAMERA SCANNER
+        function openScanner() {
+            document.getElementById('scanner-modal').classList.remove('hidden');
+            Quagga.init({
+                inputStream: { name: "Live", type: "LiveStream", target: document.querySelector('#interactive'), constraints: { facingMode: "environment" } },
+                decoder: { readers: ["code_128_reader", "ean_reader", "upc_reader"] }
+            }, (err) => { if(!err) Quagga.start(); });
+            Quagga.onDetected(res => {
+                const item = inventory.find(i => i.sku === res.codeResult.code);
+                if(item) { addToCart(item.id); stopScanner(); if("vibrate" in navigator) navigator.vibrate(100); }
+            });
+        }
+        function stopScanner() { Quagga.stop(); document.getElementById('scanner-modal').classList.add('hidden'); }
+
+        // CORE LOGIC
+        async function saveItem() {
+            const file = document.getElementById('in-img').files[0];
+            let b64 = "";
+            if(file) b64 = await new Promise(r => { const rd = new FileReader(); rd.onload = () => r(rd.result); rd.readAsDataURL(file); });
+            
+            inventory.push({
+                id: Date.now(),
+                name: document.getElementById('in-name').value,
+                sku: document.getElementById('in-sku').value,
+                category: document.getElementById('in-cat').value || 'General',
+                price: parseFloat(document.getElementById('in-price').value) || 0,
+                stock: parseInt(document.getElementById('in-stock').value) || 0,
+                img: b64
+            });
+            localStorage.setItem('lv_mirror_db', JSON.stringify(inventory));
+            closeModal('item-modal');
+            renderAll();
+        }
+
+        function renderAll() {
+            const filtered = inventory.filter(i => currentCat === 'All' || i.category === currentCat);
+            const grid = document.getElementById('pos-grid');
+            grid.innerHTML = filtered.map(i => `
+                <div onclick="addToCart(${i.id})" class="item-card">
+                    <div class="flex-1 bg-gray-50 overflow-hidden">
+                        ${i.img ? `<img src="${i.img}" class="w-full h-full object-cover">` : '<div class="h-full flex items-center justify-center text-gray-200">📦</div>'}
+                    </div>
+                    <div class="p-2 border-t">
+                        <div class="text-[9px] font-bold truncate uppercase text-gray-800">${i.name}</div>
+                        <div class="text-[10px] font-black text-[#7cb342]">₱${i.price.toLocaleString()}</div>
+                    </div>
+                </div>
+            `).join('');
+
+            const cats = ['All', ...new Set(inventory.map(i => i.category))];
+            document.getElementById('cat-bar').innerHTML = cats.map(c => `
+                <button onclick="setCat('${c}')" class="px-5 py-1.5 rounded-full border text-[11px] font-bold whitespace-nowrap ${currentCat === c ? 'bg-[#7cb342] text-white border-[#7cb342]' : 'bg-white text-gray-400 border-gray-200'}">
+                    ${c.toUpperCase()}
+                </button>
+            `).join('');
+
+            document.getElementById('inv-list').innerHTML = inventory.map(i => `
+                <div class="flex items-center justify-between border-b pb-4">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 bg-gray-100 rounded overflow-hidden">${i.img ? `<img src="${i.img}" class="w-full h-full object-cover">` : ''}</div>
+                        <div><div class="font-bold text-sm">${i.name}</div><div class="text-[10px] text-gray-400 font-mono">${i.sku}</div></div>
+                    </div>
+                    <div class="text-right">
+                        <div class="font-black text-sm text-[#7cb342]">₱${i.price}</div>
+                        <button onclick="deleteItem(${i.id})" class="text-[10px] text-red-300">REMOVE</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function addToCart(id) {
+            const item = inventory.find(i => i.id === id);
+            const found = cart.find(c => c.id === id);
+            if(found) found.qty++; else cart.push({...item, qty: 1});
+            updateCart();
+        }
+
+        function updateCart() {
+            document.getElementById('cart-items').innerHTML = cart.map((i, idx) => `
+                <div class="flex justify-between items-center bg-gray-50 p-4 rounded-2xl">
+                    <div class="text-sm"><b>${i.name}</b><br><span class="text-xs text-gray-400">${i.qty} x ₱${i.price.toLocaleString()}</span></div>
+                    <div class="flex items-center gap-4">
+                        <span class="font-black">₱${(i.qty*i.price).toLocaleString()}</span>
+                        <button onclick="cart.splice(${idx},1); updateCart()" class="text-gray-300">✕</button>
+                    </div>
+                </div>
+            `).join('');
+            const total = cart.reduce((s,i) => s+(i.qty*i.price), 0);
+            document.getElementById('cart-total').innerText = `₱${total.toLocaleString()}`;
+            document.getElementById('badge').innerText = cart.reduce((s,i)=>s+i.qty, 0);
+        }
+
+        function processCharge() {
+            if(!cart.length) return;
+            
+            document.getElementById('inv-h1').innerText = config.h1;
+            document.getElementById('inv-h2').innerText = config.h2;
+            document.getElementById('inv-foot').innerText = config.foot;
+            document.getElementById('inv-no').innerText = Math.floor(100000 + Math.random() * 900000);
+            document.getElementById('inv-date').innerText = new Date().toLocaleString();
+            document.getElementById('inv-cust').innerText = document.getElementById('cust-name').value || "WALK-IN CLIENT";
+            document.getElementById('inv-note').innerText = document.getElementById('order-note').value || "N/A";
+
+            let rows = "";
+            cart.forEach(i => {
+                rows += `<tr>
+                    <td style="padding:15px; border-bottom:1px solid #eee;">${i.name}</td>
+                    <td style="padding:15px; text-align:center; border-bottom:1px solid #eee;">${i.qty}</td>
+                    <td style="padding:15px; text-align:right; border-bottom:1px solid #eee;">₱${i.price.toLocaleString()}</td>
+                    <td style="padding:15px; text-align:right; border-bottom:1px solid #eee; font-weight:bold;">₱${(i.qty*i.price).toLocaleString()}</td>
+                </tr>`;
+                const o = inventory.find(inv => inv.id === i.id);
+                if(o) o.stock -= i.qty;
+            });
+            document.getElementById('inv-body').innerHTML = rows;
+            document.getElementById('inv-total').innerText = `₱${cart.reduce((s,i)=>s+(i.qty*i.price),0).toLocaleString()}`;
+
+            localStorage.setItem('lv_mirror_db', JSON.stringify(inventory));
+            window.print();
+            
+            cart = [];
+            document.getElementById('cust-name').value = "";
+            document.getElementById('order-note').value = "";
+            updateCart();
+            renderAll();
+            toggleCart();
+        }
+
+        function saveSettings() {
+            config = { h1: document.getElementById('set-h1').value, h2: document.getElementById('set-h2').value, foot: document.getElementById('set-foot').value };
+            localStorage.setItem('lv_mirror_cfg', JSON.stringify(config));
+            alert("Settings Updated.");
+        }
+
+        function setCat(c) { currentCat = c; renderAll(); }
+        function deleteItem(id) { if(confirm("Remove item?")) { inventory = inventory.filter(i => i.id !== id); localStorage.setItem('lv_mirror_db', JSON.stringify(inventory)); renderAll(); } }
+        
+        function exportCSV() {
+            let csv = "Name,SKU,Price,Stock\n";
+            inventory.forEach(i => csv += `"${i.name}","${i.sku}",${i.price},${i.stock}\n`);
+            const b = new Blob([csv], {type:'text/csv'});
+            const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'JMB_Inventory.csv'; a.click();
+        }
+
+        function importCSV(input) {
+            const rd = new FileReader();
+            rd.onload = e => {
+                const lines = e.target.result.split('\n').slice(1);
+                lines.forEach(l => {
+                    const [n,s,p,st] = l.split(',');
+                    if(n) inventory.push({ id: Date.now()+Math.random(), name: n.replace(/"/g,''), sku: s, category: 'Imported', price: parseFloat(p), stock: parseInt(st), img: '' });
+                });
+                localStorage.setItem('lv_mirror_db', JSON.stringify(inventory));
+                renderAll();
+            };
+            rd.readAsText(input.files[0]);
+        }
+
+        // Init config inputs
+        document.getElementById('set-h1').value = config.h1;
+        document.getElementById('set-h2').value = config.h2;
+        document.getElementById('set-foot').value = config.foot;
+        renderAll();
+    </script>
+</body>
+</html>
